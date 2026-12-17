@@ -164,10 +164,34 @@ command = "cargo"
 args = ["clippy", "--all-targets", "--all-features", "--", "-D", "warnings"]
 
 # Format code
+[tasks.fmt-all-flag]
+description = """Sets `FMT_ALL` to `--all` only when no arguments were given on the command line.
+`--all` overrides `-p`, so it is dropped whenever any argument is given (for example
+`cargo make fmt -p dxe_readiness_validator`)."""
+private = true
+script_runner = "@duckscript"
+script = '''
+args = get_env CARGO_MAKE_TASK_ARGS
+if is_empty ${args}
+    set_env FMT_ALL "--all"
+else
+    set_env FMT_ALL ""
+end
+'''
+
 [tasks.fmt]
-description = "Format code"
+description = "Run cargo format. Arguments are forwarded to `cargo fmt`. Example `cargo make fmt` or `cargo make fmt -p dxe_readiness_validator`"
+clear = true
 command = "cargo"
-args = ["fmt", "-p", "${PACKAGE_NAME}"]
+args = ["fmt", "@@split(FMT_ALL, )", "@@split(CARGO_MAKE_TASK_ARGS,;)"]
+dependencies = ["fmt-all-flag"]
+
+[tasks.fmt-check]
+description = "Check cargo format without modifying files. Arguments are forwarded to `cargo fmt`. Example `cargo make fmt-check` or `cargo make fmt-check -p dxe_readiness_validator`"
+clear = true
+command = "cargo"
+args = ["fmt", "@@split(FMT_ALL, )", "--check", "@@split(CARGO_MAKE_TASK_ARGS,;)"]
+dependencies = ["fmt-all-flag"]
 
 # Check code
 [tasks.check]
@@ -175,6 +199,23 @@ description = "Check code for the package"
 command = "cargo"
 args = ["check", "-p", "${PACKAGE_NAME}", "--target", "${UEFI_TARGET}"]
 dependencies = ["setup"]
+
+[tasks.check-no-default-features-code]
+description = "Checks rust code compiles without default features."
+private = true
+command = "cargo"
+args = ["check", "--no-default-features", "@@split(CARGO_MAKE_TASK_ARGS,;)"]
+
+[tasks.check-no-default-features-tests]
+description = "Checks rust test code compiles without default features."
+private = true
+command = "cargo"
+args = ["nextest", "run", "--no-run", "--no-default-features", "@@split(CARGO_MAKE_TASK_ARGS,;)"]
+
+[tasks.check-no-default-features]
+description = "Checks rust code and tests compile without default features to catch feature-gate regressions."
+clear = true
+run_task = [{ name = ["check-no-default-features-code", "check-no-default-features-tests"], parallel = true }]
 
 # Full CI pipeline
 [tasks.ci]
@@ -201,6 +242,12 @@ env = { RUSTDOCFLAGS = "-D warnings" }
 description = "Builds all rust documentation in the workspace. Example `cargo make doc`"
 command = "cargo"
 args = ["doc", "@@split(INDIVIDUAL_PACKAGE_TARGETS, )", "--open"]
+
+[tasks.doc-test]
+description = "Run documentation tests. Arguments are forwarded to `cargo test`."
+clear = true
+command = "cargo"
+args = ["test", "--doc", "@@split(CARGO_MAKE_TASK_ARGS,;)"]
 
 [tasks.cspell]
 description = "Run cspell for spell checking."                                                                                                                                     # npm install -g cspell@latest
